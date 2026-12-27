@@ -2,7 +2,11 @@
 
 **本仓库 Fork 自 [tuxKOH/ninfer-v100xN](https://github.com/tuxKOH/ninfer-v100xN)** · [上游现址](https://github.com/tuxKOH/firefly) · [English](README.md) · [Issue #32](https://github.com/tuxKOH/firefly/issues/32) · [PR #33](https://github.com/tuxKOH/firefly/pull/33)
 
-本仓库研究四张 V100 在单、双 NVLink 混合互联下运行 Qwen4-35B-A3B NVFP4 的性能。**要试用补丁，请切换至 [`perf/paired-score` 分支](https://github.com/yayamiao-lab/firefly/tree/perf/paired-score)**。默认分支保留上游引擎，新增这份实测报告。
+**默认分支 `master` 已包含双查询打分优化。** 克隆仓库后从源码构建 SM70 版本即可使用。上游预编译包不含本分支的变更。
+
+[完整调优报告与复现命令](docs/mixed-nvlink.md) · [打分内核](src/ops/launcher/grouped_sparse_index.cu) · [微基准](bench/ops/visible_scores_bench.cpp)
+
+四张 V100 的混合互联同时有单链路和双链路。先按通信对选卡序，再分开测跨卡传输和卡内计算。这里优化的是卡内打分。对照时先核对每个分数、可见列边界和图回放，再用同一批请求测预填充、解码与总等待。
 
 ### 改了什么
 

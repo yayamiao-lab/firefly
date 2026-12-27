@@ -10,6 +10,11 @@ function(ninfer_add_op_bench name)
   target_compile_options(${name} PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)
 endfunction()
 
+if(CMAKE_CUDA_ARCHITECTURES STREQUAL "70")
+  ninfer_add_op_bench(ninfer_visible_scores_bench SOURCES ops/visible_scores_bench.cpp)
+  target_include_directories(ninfer_visible_scores_bench PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+endif()
+
 ninfer_add_op_bench(ninfer_silu_mul_bench SOURCES ops/silu_mul_bench.cu)
 ninfer_add_op_bench(ninfer_residual_add_bench SOURCES ops/residual_add_bench.cu)
 ninfer_add_op_bench(ninfer_sigmoid_mul_bench SOURCES ops/sigmoid_mul_bench.cu)

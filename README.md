@@ -2,7 +2,11 @@
 
 **Fork of [tuxKOH/ninfer-v100xN](https://github.com/tuxKOH/ninfer-v100xN)** · [Current upstream URL](https://github.com/tuxKOH/firefly) · [简体中文](README.zh-CN.md) · [Issue #32](https://github.com/tuxKOH/firefly/issues/32) · [PR #33](https://github.com/tuxKOH/firefly/pull/33)
 
-This fork studies Qwen4-35B-A3B NVFP4 on four V100s with mixed single and dual NVLink connections. **The code is on [`perf/paired-score`](https://github.com/yayamiao-lab/firefly/tree/perf/paired-score)**. The default branch keeps the upstream engine and adds this report.
+**The default `master` branch includes paired-query scoring.** Clone this fork and build for SM70. Upstream release binaries do not include this change.
+
+[Full tuning report and commands (中文)](docs/mixed-nvlink.md) · [Scoring kernel](src/ops/launcher/grouped_sparse_index.cu) · [Microbenchmark](bench/ops/visible_scores_bench.cpp)
+
+On four V100s with mixed single and dual links, map communicating peers first and measure transfers separately from computation. This patch targets on-device scoring. Check score bits, visibility boundaries and graph replay before comparing prefill, decode and total wait on identical requests.
 
 ### What changed
 
