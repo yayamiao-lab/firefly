@@ -1,6 +1,32 @@
-<p align="center"><img src="tools/v100/web/firefly.svg" width="96" height="96" alt="Firefly · 萤火虫"></p>
-<h1 align="center">fly</h1>
-<p align="center"><strong>A very fast LLM inference engine for multiple V100 GPUs. Very, very fast.</strong></p>
+# NInfer (Firefly) · 为混合立方体 NVLink 优化
+
+**Fork of [tuxKOH/ninfer-v100xN](https://github.com/tuxKOH/ninfer-v100xN)** · [Current upstream URL](https://github.com/tuxKOH/firefly) · [简体中文](README.zh-CN.md) · [Issue #32](https://github.com/tuxKOH/firefly/issues/32) · [PR #33](https://github.com/tuxKOH/firefly/pull/33)
+
+This fork studies Qwen4-35B-A3B NVFP4 on four V100s with mixed single and dual NVLink connections. **The code is on [`perf/paired-score`](https://github.com/yayamiao-lab/firefly/tree/perf/paired-score)**. The default branch keeps the upstream engine and adds this report.
+
+### What changed
+
+During prefill, the SM70 FP16 scorer used to repeat four query heads across eight tensor-core rows. [Commit `8e081ef`](https://github.com/yayamiao-lab/firefly/commit/8e081efb9282a8ed8a0846e67121b52ff2c1996d) fills the other four rows with the next query when the width exceeds eight. Both queries share a key tile and keep independent overflow handling. An odd final query produces one result. Short verifier calls keep the original path.
+
+### Measured on one V100
+
+Time per CUDA Graph replay of `positive_multihead_visible_scores`. Lower is better.
+
+| Queries × visible key groups | Upstream `7900d6c` | Paired | Speedup |
+|---|---:|---:|---:|
+| 128 × 2,048 | 61.90 µs | 29.60 µs | 2.09× |
+| 1,024 × 32,768 | 8,683.34 µs | 3,636.54 µs | 2.39× |
+| 256 × 262,144 | 17,191.38 µs | 7,209.80 µs | 2.38× |
+
+The scorer ran **2.09–2.41×** faster across 12 shapes. CUDA 12.9, GCC 13, Release, four warm-ups and the median of seven timed batches. Both focused tests passed, including 22 new cases checking FP32 bits, an independent FP64 reference and visibility changes on replay. [Commands and test conditions](https://github.com/tuxKOH/firefly/pull/33)
+
+### Four-GPU context
+
+In a separate nine-request TP4 run with INT8 KV, a 1,250 MHz clock cap and 150 W per GPU, the v0.4.2 release took **127.71 s** and an experimental build with 8,192-token chunks took **94.10 s**. Prefill rose from 4,589 to 6,467 tokens/s. Decode fell from 414.6 to 397.7 tokens/s. Seven requests hit the short output cap in each run. Several settings changed together, so the four-GPU result cannot isolate the patch or NVLink routing.
+
+---
+
+**Upstream documentation** · The releases, acknowledgements and benchmarks below come from the upstream project.
 
 [中文](README.zh-CN.md) · [GUI](docs/gui.md) · [TUI](docs/tui.md) · [Docker](docs/docker.md) · [Detailed measurements](docs/performance.md) · [HTTP API](docs/serving.md)
 
@@ -10,7 +36,7 @@
 
 ## Sponsors and thanks
 
-**meglinge** (qh984963655@outlook.com) lent us the first four-GPU server for over a week.
+**meglinge** lent us the first four-GPU server for over a week.
 **胡桃的C137伺服器工坊** lent us the second. Their support made these V100 tests possible.
 
 [Buy me a coffee on Afdian](https://afdian.com/a/tuxjhtd) to support further development.
@@ -422,7 +448,7 @@ experiment; the published TP2 numbers do not include pipeline-parallel gains.
 
 ### GPU sponsors
 
-- [meglinge](mailto:qh984963655@outlook.com) provided the first four-GPU server for over a week of development and benchmarking.
+- **meglinge** provided the first four-GPU server for over a week of development and benchmarking.
 - **胡桃的C137伺服器工坊** provided the second four-GPU server for development and testing.
 
 [Buy me a coffee on Afdian](https://afdian.com/a/tuxjhtd)

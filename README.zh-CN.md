@@ -1,6 +1,32 @@
-<p align="center"><img src="tools/v100/web/firefly.svg" width="96" height="96" alt="Firefly · 萤火虫"></p>
-<h1 align="center">fly</h1>
-<p align="center"><strong>A very fast LLM inference engine for multiple V100 GPUs. Very, very fast.</strong></p>
+# NInfer（Firefly）· 为混合立方体 NVLink 优化
+
+**本仓库 Fork 自 [tuxKOH/ninfer-v100xN](https://github.com/tuxKOH/ninfer-v100xN)** · [上游现址](https://github.com/tuxKOH/firefly) · [English](README.md) · [Issue #32](https://github.com/tuxKOH/firefly/issues/32) · [PR #33](https://github.com/tuxKOH/firefly/pull/33)
+
+本仓库研究四张 V100 在单、双 NVLink 混合互联下运行 Qwen4-35B-A3B NVFP4 的性能。**要试用补丁，请切换至 [`perf/paired-score` 分支](https://github.com/yayamiao-lab/firefly/tree/perf/paired-score)**。默认分支保留上游引擎，新增这份实测报告。
+
+### 改了什么
+
+预填充时，SM70 的 FP16 打分内核原来把同一条查询的四个头重复填进八行。[提交 `8e081ef`](https://github.com/yayamiao-lab/firefly/commit/8e081efb9282a8ed8a0846e67121b52ff2c1996d) 在查询数超过 8 时，把下一条查询放进空出的四行。一个 warp 复用同一块键数据，两条查询各自判断溢出。奇数尾只写一个结果，短验证请求沿用原路径。
+
+### 单卡算子实测
+
+下表是 `positive_multihead_visible_scores` 每次 CUDA Graph 回放的耗时，越低越好。
+
+| 查询数 × 可见键组数 | 上游 `7900d6c` | 双查询 | 加速比 |
+|---|---:|---:|---:|
+| 128 × 2,048 | 61.90 µs | 29.60 µs | 2.09× |
+| 1,024 × 32,768 | 8,683.34 µs | 3,636.54 µs | 2.39× |
+| 256 × 262,144 | 17,191.38 µs | 7,209.80 µs | 2.38× |
+
+12 种形状下，打分算子加速 **2.09–2.41 倍**。测试使用一张 V100、CUDA 12.9、GCC 13 和 Release 构建，预热 4 次后取 7 批计时的中位数。两项测试通过，新增 22 组用例，核对 FP32 位模式、独立 FP64 参考值和回放时可见范围的变化。[验证命令与条件](https://github.com/tuxKOH/firefly/pull/33)
+
+### 四卡整机对照
+
+另一组 9 个请求使用 TP4、INT8 KV，频率上限 1,250 MHz、每卡 150 W。v0.4.2 发行版和采用 8,192 token 分块的实验版总耗时分别为 **127.71 秒和 94.10 秒**。预填充从 4,589 升至 6,467 token/s，解码从 414.6 降至 397.7 token/s。两版各有 7 个请求触及短输出上限。这组实验同时更改了多项配置，无法单独归因于打分补丁或 NVLink 路由。
+
+---
+
+**上游文档** · 以下版本记录、致谢和基准数据来自上游项目。
 
 [English](README.md) · [GUI](docs/gui.md) · [TUI](docs/tui.md) · [Docker](docs/docker.md) · [详细测评](docs/performance.md) · [HTTP API](docs/serving.md)
 
@@ -10,7 +36,7 @@
 
 ## 赞助与致谢
 
-感谢 **meglinge**（qh984963655@outlook.com）借出一号四卡机一周以上，感谢 **胡桃的C137伺服器工坊** 借出二号四卡机。
+感谢 **meglinge**借出一号四卡机一周以上，感谢 **胡桃的C137伺服器工坊** 借出二号四卡机。
 有了两位的支持，我们才能在四张 V100 上反复优化和验证。
 
 想支持后续开发，欢迎[在爱发电请我喝杯咖啡](https://afdian.com/a/tuxjhtd)。
@@ -383,7 +409,7 @@ CLI 用 `build-v100/apps/ninfer`，相同推理参数加 `--prompt TEXT --max-ne
 
 ### 算力赞助
 
-- [meglinge](mailto:qh984963655@outlook.com) 提供了一号四卡机，支持我们进行了一周多的开发和实测。
+- **meglinge** 提供了一号四卡机，支持我们进行了一周多的开发和实测。
 - **胡桃的C137伺服器工坊** 提供了二号四卡机，支持我们并行开发与验证。
 
 [在爱发电请我喝杯咖啡 ☕](https://afdian.com/a/tuxjhtd)
