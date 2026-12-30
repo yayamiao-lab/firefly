@@ -1,6 +1,6 @@
 # 四张 V100 上的混合立方体 NVLink 调优实录
 
-[Firefly / NInfer](https://github.com/yayamiao-lab/firefly) · [1CatRT](https://github.com/yayamiao-lab/1CatRT) · Qwen4-35B-A3B NVFP4 · 2026-12-27
+[Firefly / NInfer](https://github.com/yayamiao-lab/firefly-HybridCube-NVLink) · [1CatRT](https://github.com/yayamiao-lab/1CatRT-HybridCube-NVLink) · Qwen4-35B-A3B NVFP4 · 2026-12-27
 
 **先看一条请求的时间花在哪里。** 两对 GPU 各走双链路，理论单向带宽可以翻倍，但只调卡序的 64 个请求，预填充吞吐仅提高 0.86%。反过来，单卡打分内核有一半矩阵行在重复计算，填满这些行后，该算子在 12 组形状上加速 2.09–2.41 倍。两条线索对应不同的下一步。
 
@@ -36,7 +36,7 @@ nvidia-smi --query-gpu=index,pci.bus_id,clocks.sm,power.draw,power.limit --forma
 
 ## 2. 1CatRT 先减同步参与者，再减同步次数
 
-[通信启动器](https://github.com/yayamiao-lab/1CatRT/blob/main/csrc/core/comm/nvlink_comm_init.cu)在对端槽中推送当前块，同时从本地另一槽取回上一块。每个线程块都要完成系统可见的写入并等待对端标志。先保留 32 个块和 1 MiB 分块，只改变每块线程数。再固定线程数，单独加大分块。
+[通信启动器](https://github.com/yayamiao-lab/1CatRT-HybridCube-NVLink/blob/main/csrc/core/comm/nvlink_comm_init.cu)在对端槽中推送当前块，同时从本地另一槽取回上一块。每个线程块都要完成系统可见的写入并等待对端标志。先保留 32 个块和 1 MiB 分块，只改变每块线程数。再固定线程数，单独加大分块。
 
 ### 两对同时交换的计时
 
@@ -84,13 +84,13 @@ timeout 180 "$out/test_dcp_pair" 0123 1
 timeout 180 "$out/test_dcp_pair" 0312 1
 ```
 
-[回归测试](https://github.com/yayamiao-lab/1CatRT/blob/main/csrc/sm70/tests/test_dcp_pair.cu)用不同字节模式标记每个 rank 和轮次。检查阈值两侧、非整块尾部、本地复制、空目标与源地址别名，直接运行后再捕获图并多次更换输入。除输出外还对照源缓冲、保护区、完成计数和每个槽的同步标志。只比最终吞吐会漏掉跨轮写坏数据的问题。
+[回归测试](https://github.com/yayamiao-lab/1CatRT-HybridCube-NVLink/blob/main/csrc/sm70/tests/test_dcp_pair.cu)用不同字节模式标记每个 rank 和轮次。检查阈值两侧、非整块尾部、本地复制、空目标与源地址别名，直接运行后再捕获图并多次更换输入。除输出外还对照源缓冲、保护区、完成计数和每个槽的同步标志。只比最终吞吐会漏掉跨轮写坏数据的问题。
 
 **本次移植的验证范围。** 在上游基线 `b428378` 上用 CUDA 12.9 和 GCC 13 构建了三种 SM70 动态库。ABI 检查均通过，覆盖 174 个结构体。用两张空闲 V100 运行双 rank 测试（测试程序编译时加 `-DDCP_TEST_RANKS=2`），三个正式配置均正确回退，得到 401 代和 19 个短消息标签。另在隔离构建中把四卡选择条件改为两卡，单对实跑 64 线程的 1 和 4 MiB 路径，分别为 401 和 143 代，短消息标签均为 19。字节、保护区和计数均通过。隔离构建没有进入默认分支。当前移植版尚未在两对同时工作的四卡环境复测，上面的性能表仍使用原实验版本。
 
 ## 3. NInfer 把重复计算的四行留给下一条查询
 
-Qwen4 的稀疏注意力只读选中的键组，但找出这些组仍要扫描可见候选。每四个位置形成一组，输入增长时，候选数和查询数都在增加。先把[可见列打分](https://github.com/yayamiao-lab/firefly/blob/master/src/ops/launcher/grouped_sparse_index.cu)单独计时，可以避免把后面的选择和注意力耗时也记到打分上。
+Qwen4 的稀疏注意力只读选中的键组，但找出这些组仍要扫描可见候选。每四个位置形成一组，输入增长时，候选数和查询数都在增加。先把[可见列打分](https://github.com/yayamiao-lab/firefly-HybridCube-NVLink/blob/master/src/ops/launcher/grouped_sparse_index.cu)单独计时，可以避免把后面的选择和注意力耗时也记到打分上。
 
 Volta 的矩阵指令有八行，原实现把同一查询的四个头放了两遍。宽度超过 8 时，第二组四行改装下一条查询，复用同一块键数据。奇数尾补零但不写额外结果，两条查询分别判断溢出并维持原累加顺序。短验证路径、全量打分和批量分派保持原状。[上游讨论](https://github.com/tuxKOH/firefly/issues/32) · [代码评审](https://github.com/tuxKOH/firefly/pull/33)
 
@@ -113,7 +113,7 @@ build/volta/bench/ninfer_visible_scores_bench > scores.csv
 
 要做单变量对照，在另一个干净检出中只将 `src/ops/launcher/grouped_sparse_index.cu` 换回上游 `7900d6c` 的版本，保留同一测试与微基准，单独构建。CSV 的列依次为上下文长度、查询数、批次编号、回放次数、每次微秒。可见组数为长度除以 4。检查退出码和实际执行数，跳过不能计入通过。
 
-[22 组新增用例](https://github.com/yayamiao-lab/firefly/blob/master/tests/ops/test_grouped_sparse_index.cpp)先把每个可见 FP32 结果与完整打分逐位比较，再缩小可见范围，重放同一张图，对照独立 FP64 参考值并确认未写入不可见列。刻意让第一条、第二条或共享的键溢出，能抓出两个查询共用回退标志的错误。
+[22 组新增用例](https://github.com/yayamiao-lab/firefly-HybridCube-NVLink/blob/master/tests/ops/test_grouped_sparse_index.cpp)先把每个可见 FP32 结果与完整打分逐位比较，再缩小可见范围，重放同一张图，对照独立 FP64 参考值并确认未写入不可见列。刻意让第一条、第二条或共享的键溢出，能抓出两个查询共用回退标志的错误。
 
 另一次四卡 TP4、INT8 KV 的九请求实验中，v0.4.2 发行版与使用 8,192 token 分块的定制版，总耗时为 127.71 和 94.10 秒。预填充从 4,589 到 6,467 token/s，解码从 414.6 降到 397.7 token/s。两版各 7 个请求达到短输出上限。这个结果混合了多处变化，不能用作单个内核或卡间通信的加速比。
 

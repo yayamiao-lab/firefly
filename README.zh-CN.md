@@ -2,7 +2,12 @@
 
 **本仓库 Fork 自 [tuxKOH/ninfer-v100xN](https://github.com/tuxKOH/ninfer-v100xN)** · [上游现址](https://github.com/tuxKOH/firefly) · [English](README.md) · [Issue #32](https://github.com/tuxKOH/firefly/issues/32) · [PR #33](https://github.com/tuxKOH/firefly/pull/33)
 
-**默认分支 `master` 已包含双查询打分优化。** 克隆仓库后从源码构建 SM70 版本即可使用。上游预编译包不含本分支的变更。
+**默认分支 `master` 已包含双查询打分优化。** [上游 PR #33](https://github.com/tuxKOH/firefly/pull/33) 已合并。要复现下方结果，请从本仓库构建 SM70 版本并运行随附的微基准。
+
+```bash
+git clone --depth 1 https://github.com/yayamiao-lab/firefly-HybridCube-NVLink.git
+cd firefly-HybridCube-NVLink
+```
 
 [完整调优报告与复现命令](docs/mixed-nvlink.md) · [打分内核](src/ops/launcher/grouped_sparse_index.cu) · [微基准](bench/ops/visible_scores_bench.cpp)
 
@@ -10,7 +15,7 @@
 
 ### 改了什么
 
-预填充时，SM70 的 FP16 打分内核原来把同一条查询的四个头重复填进八行。[提交 `8e081ef`](https://github.com/yayamiao-lab/firefly/commit/8e081efb9282a8ed8a0846e67121b52ff2c1996d) 在查询数超过 8 时，把下一条查询放进空出的四行。一个 warp 复用同一块键数据，两条查询各自判断溢出。奇数尾只写一个结果，短验证请求沿用原路径。
+预填充时，SM70 的 FP16 打分内核原来把同一条查询的四个头重复填进八行。[提交 `8e081ef`](https://github.com/yayamiao-lab/firefly-HybridCube-NVLink/commit/8e081efb9282a8ed8a0846e67121b52ff2c1996d) 在查询数超过 8 时，把下一条查询放进空出的四行。一个 warp 复用同一块键数据，两条查询各自判断溢出。奇数尾只写一个结果，短验证请求沿用原路径。
 
 ### 单卡算子实测
 

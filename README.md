@@ -2,7 +2,12 @@
 
 **Fork of [tuxKOH/ninfer-v100xN](https://github.com/tuxKOH/ninfer-v100xN)** · [Current upstream URL](https://github.com/tuxKOH/firefly) · [简体中文](README.zh-CN.md) · [Issue #32](https://github.com/tuxKOH/firefly/issues/32) · [PR #33](https://github.com/tuxKOH/firefly/pull/33)
 
-**The default `master` branch includes paired-query scoring.** Clone this fork and build for SM70. Upstream release binaries do not include this change.
+**The default `master` branch includes paired-query scoring.** Upstream has merged [PR #33](https://github.com/tuxKOH/firefly/pull/33). To reproduce the measurements below, build this fork for SM70 and run the included microbenchmark.
+
+```bash
+git clone --depth 1 https://github.com/yayamiao-lab/firefly-HybridCube-NVLink.git
+cd firefly-HybridCube-NVLink
+```
 
 [Full tuning report and commands (中文)](docs/mixed-nvlink.md) · [Scoring kernel](src/ops/launcher/grouped_sparse_index.cu) · [Microbenchmark](bench/ops/visible_scores_bench.cpp)
 
@@ -10,7 +15,7 @@ On four V100s with mixed single and dual links, map communicating peers first an
 
 ### What changed
 
-During prefill, the SM70 FP16 scorer used to repeat four query heads across eight tensor-core rows. [Commit `8e081ef`](https://github.com/yayamiao-lab/firefly/commit/8e081efb9282a8ed8a0846e67121b52ff2c1996d) fills the other four rows with the next query when the width exceeds eight. Both queries share a key tile and keep independent overflow handling. An odd final query produces one result. Short verifier calls keep the original path.
+During prefill, the SM70 FP16 scorer used to repeat four query heads across eight tensor-core rows. [Commit `8e081ef`](https://github.com/yayamiao-lab/firefly-HybridCube-NVLink/commit/8e081efb9282a8ed8a0846e67121b52ff2c1996d) fills the other four rows with the next query when the width exceeds eight. Both queries share a key tile and keep independent overflow handling. An odd final query produces one result. Short verifier calls keep the original path.
 
 ### Measured on one V100
 
