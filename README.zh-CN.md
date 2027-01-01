@@ -2,6 +2,50 @@
 
 **本仓库 Fork 自 [tuxKOH/ninfer-v100xN](https://github.com/tuxKOH/ninfer-v100xN)** · [上游现址](https://github.com/tuxKOH/firefly) · [English](README.md) · [Issue #32](https://github.com/tuxKOH/firefly/issues/32) · [PR #33](https://github.com/tuxKOH/firefly/pull/33)
 
+## Agnes 3.1 Flash 42B · NVFP4 · V100 SXM2
+
+[量化工具与逐条实测](https://github.com/yayamiao-lab/V100-Inference-Lab/tree/main/agnes) · [固定版本补丁与构建说明](https://github.com/yayamiao-lab/firefly-HybridCube-NVLink/blob/c9f453cf6a972e807e81903bc34c8f95428cf1bc/experiments/agnes/README.md) · [Issue #38](https://github.com/tuxKOH/firefly/issues/38) · [PR #39](https://github.com/tuxKOH/firefly/pull/39)
+
+双卡选一对 NV2，四卡按双链路配对排列。每卡 32 GB、150 W、700 MHz 上限，单请求、MTP3、INT8 KV。解码取 32K 容量下 12 条关闭思考和前缀复用的贪心请求。首正文来自另一组 12 题采样，包含思考时间。
+
+| TP | 短请求解码 (tok/s) | xhigh 首正文中位数 (s) |
+|---|---:|---:|
+| TP2 | 73.50 | 98.083 |
+| TP4 | 133.64 | 46.094 |
+
+Agnes 的第 16–19 层连续出现三次。重复部分 192/192 个张量完全一致，仍执行 48 层，各层状态独立。只在核验后共享路由专家存储，共省约 3.375 GiB。
+
+另一次约 1,245 MHz 的 TP2 实验中，全驻留、32,644 token 输入、MTP3，切换精确选组路径后预填充中位数由 58.460 秒降至 10.626 秒。5.50 倍仅指该次预填充。
+
+### 从默认分支运行 Agnes
+
+默认构建保留 Qwen4。Agnes 改动了模型布局，请先按上面的量化说明生成 NVFP4，再从本 fork 根目录执行以下命令，将实验分支的补丁应用到独立工作树。使用 Linux、CUDA 12.9 和 GCC 13，单独保存构建和缓存。
+
+```bash
+git fetch --no-tags origin refs/heads/experiments/agnes-3.1
+patchfile="$PWD/../agnes-fly.patch"
+git show c9f453cf6a972e807e81903bc34c8f95428cf1bc:experiments/agnes/agnes.patch > "$patchfile"
+git fetch --no-tags https://github.com/tuxKOH/firefly.git 7900d6ce8ab3f2c9fe2a9b1a92d077cc06924e81
+git worktree add --detach "../agnes-fly" 7900d6ce8ab3f2c9fe2a9b1a92d077cc06924e81
+cd "../agnes-fly"
+git apply --check "$patchfile"
+git apply "$patchfile"
+```
+
+按固定版本说明构建 SM70 的 ninfer-serve。这个独立构建将 Qwen4 目标改作 Agnes，切勿载入 Qwen4 包。NV 指向混合 NVFP4 目录，PACK 指向新的输出路径。
+
+```bash
+python3 -m tools.convert.qwen4_35b_a3b.convert --model "$NV" --plan
+python3 -m tools.convert.qwen4_35b_a3b.convert --model "$NV" --out "$PACK"
+NINFER_AGNES_SHARE_EXPERTS=1 AGNES_TP2_BATCHED=1 ninfer-serve "$PACK" --tp 2 --devices 0,1 --model-id agnes --host 127.0.0.1 --port 8080 --kv-capacity 1048576 --kv-dtype int8 --no-prefix-reuse --preserve-thinking --spec mtp --draft-tokens 3 --volta-fast-decode --max-context 1048576 --max-concurrency 1 --prefill-chunk 2048 --default-max-tokens 131072 --max-output-tokens 131072
+```
+
+TP4 启动参数改为 `--tp 4 --devices 0,1,2,3`，去掉 AGNES_TP2_BATCHED。
+
+向 `/v1/chat/completions` 发送文本请求，使用 `model=agnes`、`reasoning_effort=xhigh`、`thinking_budget=65536`、`max_tokens=131072`。上下文 1,048,576 包含输出，思考计入输出。保留全部输出时，渲染后输入最多 917,504 token。长生成有重复风险。以上命令演示大容量配置，短请求数据只适用于上述 32K 测试。合并后的补丁通过固定版本应用检查，未对全新构建重新计时。
+
+## Qwen4-35B-A3B · 原有调优记录
+
 **默认分支 `master` 已包含双查询打分优化。** [上游 PR #33](https://github.com/tuxKOH/firefly/pull/33) 已合并。要复现下方结果，请从本仓库构建 SM70 版本并运行随附的微基准。
 
 ```bash

@@ -2,6 +2,25 @@
 
 [Firefly / NInfer](https://github.com/yayamiao-lab/firefly-HybridCube-NVLink) · [1CatRT](https://github.com/yayamiao-lab/1CatRT-HybridCube-NVLink) · Qwen4-35B-A3B NVFP4 · 2026-12-27
 
+## Agnes 3.1 Flash 42B · NVFP4 · V100 SXM2
+
+[量化工具与逐条实测](https://github.com/yayamiao-lab/V100-Inference-Lab/tree/main/agnes) · [固定版本补丁与构建说明](https://github.com/yayamiao-lab/firefly-HybridCube-NVLink/blob/c9f453cf6a972e807e81903bc34c8f95428cf1bc/experiments/agnes/README.md) · [Issue #38](https://github.com/tuxKOH/firefly/issues/38) · [PR #39](https://github.com/tuxKOH/firefly/pull/39)
+
+双卡选一对 NV2，四卡按双链路配对排列。每卡 32 GB、150 W、700 MHz 上限，单请求、MTP3、INT8 KV。解码取 32K 容量下 12 条关闭思考和前缀复用的贪心请求。首正文来自另一组 12 题采样，包含思考时间。
+
+| TP | 短请求解码 (tok/s) | xhigh 首正文中位数 (s) |
+|---|---:|---:|
+| TP2 | 73.50 | 98.083 |
+| TP4 | 133.64 | 46.094 |
+
+Agnes 的第 16–19 层连续出现三次。重复部分 192/192 个张量完全一致，仍执行 48 层，各层状态独立。只在核验后共享路由专家存储，共省约 3.375 GiB。
+
+另一次约 1,245 MHz 的 TP2 实验中，全驻留、32,644 token 输入、MTP3，切换精确选组路径后预填充中位数由 58.460 秒降至 10.626 秒。5.50 倍仅指该次预填充。
+
+[运行步骤](../README.zh-CN.md) · [量化与长上下文检索记录](https://github.com/yayamiao-lab/V100-Inference-Lab/tree/main/agnes)。1M 是上下文容量，不能用短请求吞吐推算长输入延迟。
+
+## Qwen4-35B-A3B · 原有调优记录
+
 **先看一条请求的时间花在哪里。** 两对 GPU 各走双链路，理论单向带宽可以翻倍，但只调卡序的 64 个请求，预填充吞吐仅提高 0.86%。反过来，单卡打分内核有一半矩阵行在重复计算，填满这些行后，该算子在 12 组形状上加速 2.09–2.41 倍。两条线索对应不同的下一步。
 
 | 现象 | 第一项对照 | 本次落地 |

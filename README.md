@@ -2,6 +2,50 @@
 
 **Fork of [tuxKOH/ninfer-v100xN](https://github.com/tuxKOH/ninfer-v100xN)** · [Current upstream URL](https://github.com/tuxKOH/firefly) · [简体中文](README.zh-CN.md) · [Issue #32](https://github.com/tuxKOH/firefly/issues/32) · [PR #33](https://github.com/tuxKOH/firefly/pull/33)
 
+## Agnes 3.1 Flash 42B · NVFP4 · V100 SXM2
+
+[Converter and measurements](https://github.com/yayamiao-lab/V100-Inference-Lab/tree/main/agnes) · [Pinned patch and build notes](https://github.com/yayamiao-lab/firefly-HybridCube-NVLink/blob/c9f453cf6a972e807e81903bc34c8f95428cf1bc/experiments/agnes/README.md) · [Issue #38](https://github.com/tuxKOH/firefly/issues/38) · [PR #39](https://github.com/tuxKOH/firefly/pull/39)
+
+Choose an NV2 pair for TP2 and order TP4 by NV2 pairs. Each GPU has 32 GB and ran with a 150 W limit and a 700 MHz cap. We used one request at a time, MTP3 and INT8 KV. Decode covers 12 short greedy requests at 32K capacity with thinking and prefix reuse off. The separate 12-prompt sampling run includes thinking time before visible text.
+
+| TP | Short decode (tok/s) | Median time to first visible text with xhigh (s) |
+|---|---:|---:|
+| TP2 | 73.50 | 98.083 |
+| TP4 | 133.64 | 46.094 |
+
+Layers 16–19 occur three times. All 192 repeated tensors matched. We keep 48 logical layers and independent state. Sharing only verified routed experts saves about 3.375 GiB in total.
+
+In a separate TP2 run near 1,245 MHz with full residency, 32,644 input tokens and MTP3, the exact selector reduced median prefill from 58.460 to 10.626 seconds. The 5.50× gain applies only to that prefill run.
+
+### Run Agnes from a default clone
+
+The default build keeps Qwen4. Agnes changes the model layout. Generate the mixed NVFP4 directory using the converter above. From the root of this fork, apply the experimental patch in a separate worktree. Use Linux, CUDA 12.9 and GCC 13. Keep builds and caches separate.
+
+```bash
+git fetch --no-tags origin refs/heads/experiments/agnes-3.1
+patchfile="$PWD/../agnes-fly.patch"
+git show c9f453cf6a972e807e81903bc34c8f95428cf1bc:experiments/agnes/agnes.patch > "$patchfile"
+git fetch --no-tags https://github.com/tuxKOH/firefly.git 7900d6ce8ab3f2c9fe2a9b1a92d077cc06924e81
+git worktree add --detach "../agnes-fly" 7900d6ce8ab3f2c9fe2a9b1a92d077cc06924e81
+cd "../agnes-fly"
+git apply --check "$patchfile"
+git apply "$patchfile"
+```
+
+Build ninfer-serve for SM70 as in the pinned tree. This worktree repurposes the Qwen4 target for Agnes. Never pass a Qwen4 package to this binary. Convert the mixed NVFP4 directory NV into a new artifact.
+
+```bash
+python3 -m tools.convert.qwen4_35b_a3b.convert --model "$NV" --plan
+python3 -m tools.convert.qwen4_35b_a3b.convert --model "$NV" --out "$PACK"
+NINFER_AGNES_SHARE_EXPERTS=1 AGNES_TP2_BATCHED=1 ninfer-serve "$PACK" --tp 2 --devices 0,1 --model-id agnes --host 127.0.0.1 --port 8080 --kv-capacity 1048576 --kv-dtype int8 --no-prefix-reuse --preserve-thinking --spec mtp --draft-tokens 3 --volta-fast-decode --max-context 1048576 --max-concurrency 1 --prefill-chunk 2048 --default-max-tokens 131072 --max-output-tokens 131072
+```
+
+For TP4 use --tp 4 --devices 0,1,2,3 and omit AGNES_TP2_BATCHED.
+
+Send text to `/v1/chat/completions` with `model=agnes`, `reasoning_effort=xhigh`, `thinking_budget=65536` and `max_tokens=131072`. The 1,048,576 context includes output, which includes thinking. Reserving the full output leaves 917,504 tokens for rendered input. Long generations can repeat. The commands show the large capacity setup. The short rates above apply only at 32K. We checked the consolidated patch against the pinned tree. A clean rebuild has not been timed.
+
+## Qwen4-35B-A3B · Earlier tuning results
+
 **The default `master` branch includes paired-query scoring.** Upstream has merged [PR #33](https://github.com/tuxKOH/firefly/pull/33). To reproduce the measurements below, build this fork for SM70 and run the included microbenchmark.
 
 ```bash
